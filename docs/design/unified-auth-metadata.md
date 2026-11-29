@@ -174,13 +174,11 @@ Key constants per handler:
 Reads use `json.Unmarshal` into `auth.HandlerMetadata` and `md.MetaString(key)`
 for the extras. Writes emit canonical names only.
 
-### 5.4 Precedent: ford-cloud/platform-assets
+### 5.4 Precedent: open `metadata` maps in SDK and resource APIs
 
-The open-`metadata` pattern is already established house style in
-`ford-cloud/platform-assets`. Its public API types
-(`pkg/apis/platformassets/v1/types.go`) attach an open extension field to nearly
-every resource (`PlatformProfile`, `Application`, `GCPProject`, `KubeNamespace`,
-`GithubRepository`, and the add/update request types):
+The open-`metadata` pattern is already established in this SDK (`provider.Output`
+in `provider/provider.go`) and across standard cloud and resource-catalog APIs
+that attach an open extension field alongside strongly typed core fields:
 
 ~~~go
 Metadata map[string]any `json:"metadata,omitempty" yaml:"metadata,omitempty" doc:"..."`
@@ -188,34 +186,37 @@ Metadata map[string]any `json:"metadata,omitempty" yaml:"metadata,omitempty" doc
 
 Key takeaways that inform this design:
 
-- The field type is `map[string]any` with `json` + `yaml` tags. This design
-  matches that, so the SDK stays consistent with the Ford house pattern. (The
-  `doc:` tag in platform-assets feeds its OpenAPI generation; the SDK auth
-  structs likewise carry `json` + `yaml` + `doc` tags, so `HandlerMetadata`
-  includes `doc:` tags to match the existing SDK convention.)
-- platform-assets genuinely nests structured sub-objects under metadata keys
-  (for example `metadata["EAMS"]`, `metadata["service_now"]`,
-  `metadata["validationIssues"]["groups"]`). This confirms `map[string]any` over
-  `map[string]string`: the openness to structured values is used in practice.
-- platform-assets is fully freeform: it uses raw string keys and inline type
-  assertions, with no key constants and no accessor helpers. We deliberately
-  diverge on this one point (see 5.5).
+- The field type is `map[string]any` with `json` + `yaml` + `doc` tags. Matching
+  that keeps `HandlerMetadata` consistent with `provider.Output` and the rest of
+  the SDK, where `doc:` tags supply field descriptions for schema and
+  documentation generation.
+- Resource and execution metadata maps routinely carry both flat attributes and
+  structured sub-objects under extension keys (for example
+  `metadata["environment"]`, `metadata["cost_center"]`, `metadata["team"]`,
+  `metadata["region"]`, or nested maps such as `metadata["quotas"]["limits"]`).
+  This confirms `map[string]any` over `map[string]string`: openness to
+  structured values is useful in practice without changing the outer schema.
+- Open extension maps in general-purpose resource APIs are typically fully
+  freeform: callers use raw string keys and inline type assertions, with no key
+  constants and no accessor helpers. We deliberately diverge on this one point
+  (see 5.5).
 
-### 5.5 Where this design adds guardrails over platform-assets
+### 5.5 Where this design adds guardrails over freeform metadata maps
 
-platform-assets metadata holds dynamic, externally sourced data (EAMS,
-ServiceNow blobs) whose keys are not known at compile time, so freeform string
-keys are appropriate there. The auth handlers are the opposite case: the
+General-purpose resource and execution metadata often holds dynamic, externally
+sourced attributes (`environment`, `cost_center`, `team`, `region`, or upstream
+provider payloads) whose keys are not known at compile time, so freeform string
+keys are appropriate there. Auth handlers are the opposite case: the
 handler-specific extras are a small, fixed, compile-time-known set
 (`tenantId`, `hostname`, `identityType`, `project`,
 `impersonateServiceAccount`). For a fixed set, leaving keys as scattered string
 literals would reintroduce exactly the drift issue #23 exists to fix.
 
-Therefore this design keeps the identical field type and tags as
-platform-assets, but adds two lightweight guardrails the platform-assets domain
-does not need: exported key constants per handler, and the `MetaString` /
+Therefore this design keeps the same `map[string]any` field type and struct tags
+as `provider.Output`, while adding two lightweight guardrails suited to bounded
+plugin keys: exported key constants per handler, and the `MetaString` /
 `SetMeta` accessors. Handlers that ever need dynamic, unbounded keys can still
-use the map directly, exactly as platform-assets does.
+use the map directly.
 
 ### 5.6 Compatibility
 
@@ -261,16 +262,16 @@ nothing depends on the plugins.
 ## 9. Decisions
 
 1. Open-field value type: `map[string]any` (DECIDED). Matches the established
-   `ford-cloud/platform-assets` house pattern (section 5.4), and its openness to
-   structured values is exercised in practice there. Rejected alternatives:
+   SDK convention (`provider.Output.Metadata`, section 5.4), and preserves
+   openness to structured extension values when needed. Rejected alternatives:
    `map[string]string` (lossless for today's all-string extras but cannot hold
-   structured values, and diverges from the house pattern) and
+   structured values, and diverges from existing SDK types) and
    `json.RawMessage` (full plugin-side typing at the cost of boilerplate, not
    warranted for the small fixed key set).
 2. Key access strategy: exported key constants per handler plus `MetaString` /
-   `SetMeta` accessors (DECIDED). This diverges intentionally from
-   platform-assets' fully freeform raw-string-key approach because the auth key
-   set is small and fixed; see section 5.5.
+   `SetMeta` accessors (DECIDED). This diverges intentionally from a fully
+   freeform raw-string-key approach because the auth key set is small and fixed;
+   see section 5.5.
 3. Should `clientId`, `sessionId`, `lastRefresh` be typed fields or live in the
    open map? Typed (DECIDED), since they appear across multiple handlers; only
    truly single-handler fields go in `metadata`.
