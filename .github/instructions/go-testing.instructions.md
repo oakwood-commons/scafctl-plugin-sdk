@@ -43,21 +43,20 @@ Every PR must have **70%+ patch coverage** (percentage of new/changed lines cove
 
 ## Verification
 
-After any change to Go files, run the end-to-end task and confirm it passes:
+After any change to Go files, run the full local CI action and confirm it passes:
 
 ~~~bash
-task test:e2e
+scafctl run action ci
 ~~~
 
-This runs `go vet`, `golangci-lint`, and all `TestIntegration_*` tests with the race detector.
-Do not consider a change complete until `task test:e2e` exits 0.
+This runs `format-check`, `golangci-lint`, unit and `TestIntegration_*` gRPC tests with `-race` and `-shuffle=on`, and `go build ./...`.
+Do not consider a change complete until `scafctl run action ci` exits 0.
 
-E2E tests are expensive. Follow these rules:
+Full integration and race runs take longer than single-package unit tests. Follow these rules:
 
-1. Only run when validating a complete set of changes, not for iterative checks
-2. Run **once** and capture output: `task test:e2e 2>&1 | tee /tmp/e2e-results.txt`
-3. Review the saved file instead of re-running: `grep -E 'FAIL|PASS|ok' /tmp/e2e-results.txt`
-4. For iterative development, run targeted unit tests: `go test ./provider/...`
+1. Run `scafctl run action ci` once when validating a complete set of changes, not on every small edit
+2. To run only the gRPC integration suite with `-race`, use `scafctl run action test-integration`
+3. For fast iterative development, run targeted unit tests: `go test ./provider/...`
 
 ## Benchmarks
 

@@ -1,0 +1,250 @@
+apiVersion: scafctl.io/v1
+kind: Solution
+
+metadata:
+  name: scafctl-plugin-sdk-actions
+  version: 1.0.0
+  displayName: scafctl-plugin-sdk Actions
+  description: Build, format, lint, test, benchmark, vulnerability scan, and clean actions for scafctl-plugin-sdk.
+  category: developer-tools
+  tags:
+    - ci
+    - build
+    - lint
+    - test
+    - sdk
+
+bundle:
+  plugins:
+    - name: directory
+      kind: provider
+      version: ">=0.2.1"
+    - name: exec
+      kind: provider
+      version: ">=0.7.1"
+
+spec:
+  workflow:
+    env:
+      CGO_ENABLED: "0"
+    actions:
+      ensure-cover-dir:
+        description: Ensure the cover directory exists
+        explicit: true
+        internal: true
+        when:
+          expr: '!filepath.exists("cover")'
+        provider: directory
+        inputs:
+          operation: mkdir
+          path: cover
+          createDirs: true
+
+      build:
+        description: Compile all packages in the module
+        explicit: true
+        provider: exec
+        inputs:
+          command: go
+          args:
+            - build
+            - ./...
+          echo: true
+
+      test:
+        description: Run unit and integration tests with race detection enabled
+        explicit: true
+        provider: exec
+        inputs:
+          env:
+            CGO_ENABLED: "1"
+          command: go
+          args:
+            - test
+            - -race
+            - -shuffle=on
+            - -count=1
+            - -timeout
+            - 10m
+            - ./...
+          echo: true
+
+      test-integration:
+        description: Run gRPC host-plugin integration tests with race detection
+        explicit: true
+        provider: exec
+        inputs:
+          env:
+            CGO_ENABLED: "1"
+          command: go
+          args:
+            - test
+            - -race
+            - -shuffle=on
+            - -count=1
+            - -timeout
+            - 10m
+            - -run
+            - TestIntegration_
+            - ./...
+          echo: true
+
+      test-cover:
+        description: Run tests with race detection and atomic coverage output into cover/cover.out
+        explicit: true
+        dependsOn:
+          - ensure-cover-dir
+        provider: exec
+        inputs:
+          env:
+            CGO_ENABLED: "1"
+          command: go
+          args:
+            - test
+            - -race
+            - -shuffle=on
+            - -count=1
+            - -timeout
+            - 10m
+            - -coverprofile=cover/cover.out
+            - -covermode=atomic
+            - ./...
+          echo: true
+
+      format-check:
+        description: Verify Go source files are formatted with gofmt -s
+        explicit: true
+        provider: exec
+        inputs:
+          command: |
+            set -e
+            unformatted="$(gofmt -s -l .)"
+            if [ -n "$unformatted" ]; then
+              printf '%s\n' "$unformatted"
+              echo "Run 'gofmt -s -w .' to format the listed files." >&2
+              exit 1
+            fi
+
+      lint:
+        description: Run golangci-lint across the module
+        explicit: true
+        provider: exec
+        inputs:
+          command: golangci-lint
+          args:
+            - run
+            - ./...
+          echo: true
+
+      lint-fix:
+        description: Run golangci-lint with auto-fix across the module
+        explicit: true
+        provider: exec
+        inputs:
+          command: golangci-lint
+          args:
+            - run
+            - --fix
+            - ./...
+          echo: true
+
+      vulncheck:
+        description: Scan module dependencies and code for known vulnerabilities with govulncheck
+        explicit: true
+        provider: exec
+        inputs:
+          command: go
+          args:
+            - run
+            - golang.org/x/vuln/cmd/govulncheck@latest
+            - ./...
+          echo: true
+
+      bench:
+        description: Run Go benchmarks with memory allocation stats
+        explicit: true
+        provider: exec
+        inputs:
+          command: go
+          args:
+            - test
+            - -bench=.
+            - -benchmem
+            - "-run=^$"
+            - -count=1
+            - ./...
+          echo: true
+
+      proto:
+        description: Regenerate protobuf and gRPC Go bindings from plugin/proto/plugin.proto
+        explicit: true
+        provider: exec
+        inputs:
+          command: protoc
+          args:
+            - --go_out=.
+            - --go_opt=paths=source_relative
+            - --go-grpc_out=.
+            - --go-grpc_opt=paths=source_relative
+            - plugin/proto/plugin.proto
+          echo: true
+
+      clean-dist:
+        description: Remove dist artifact directory
+        explicit: true
+        internal: true
+        when:
+          expr: 'filepath.exists("dist")'
+        provider: directory
+        inputs:
+          operation: rmdir
+          path: dist
+          force: true
+
+      clean-cover:
+        description: Remove cover output directory
+        explicit: true
+        internal: true
+        when:
+          expr: 'filepath.exists("cover")'
+        provider: directory
+        inputs:
+          operation: rmdir
+          path: cover
+          force: true
+
+      clean-coverage-file:
+        description: Remove root coverage.out file
+        explicit: true
+        internal: true
+        when:
+          expr: 'filepath.exists("coverage.out")'
+        provider: file
+        inputs:
+          operation: delete
+          path: coverage.out
+
+      clean:
+        description: Remove local build and coverage artifacts
+        explicit: true
+        dependsOn:
+          - clean-dist
+          - clean-cover
+          - clean-coverage-file
+        provider: message
+        inputs:
+          type: success
+          message: "Cleaned build and coverage artifacts."
+
+      ci:
+        description: Full local CI pipeline (format-check, lint, test, and build)
+        explicit: true
+        dependsOn:
+          - format-check
+          - lint
+          - test
+          - build
+        provider: message
+        inputs:
+          type: success
+          message: "CI checks passed (format-check, lint, test, build)."
