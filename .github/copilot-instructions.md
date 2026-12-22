@@ -5,7 +5,8 @@ For pull request code review, follow the review contract in [`REVIEW.md`](../REV
 <!-- copilot-review:end -->
 
 ## Overview
-Go SDK providing shared types, interfaces, and gRPC contracts for scafctl plugins. Plugin authors import this module instead of the full scafctl module.
+
+Go SDK providing shared types, interfaces, and gRPC contracts for scafctl plugins. Plugin authors import this module instead of the full scafctl module. See [`AGENTS.md`](../AGENTS.md) for package layout and invariants.
 
 ## Key Packages
 
@@ -25,16 +26,14 @@ Go SDK providing shared types, interfaces, and gRPC contracts for scafctl plugin
 
 ## Build & Test Commands
 
-```bash
-# Build
-go build ./...
-
-# Test
-go test -race ./...
-
-# Vet
-go vet ./...
-```
+~~~bash
+scafctl run action build         # Compile all packages
+scafctl run action test          # Run tests with -race and -shuffle=on
+scafctl run action format-check  # Verify gofmt -s formatting
+scafctl run action lint          # Run golangci-lint
+scafctl run action lint-fix      # Run golangci-lint with auto-fix
+scafctl run action ci            # Full local CI pipeline
+~~~
 
 ## Critical Rules
 
